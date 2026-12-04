@@ -2,11 +2,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-import ollama
+import json
+import os
+
+from openai import OpenAI
 from langsmith import traceable
 
 MAX_ITERATIONS = 10
-MODEL = "qwen3:1.7b"
+MODEL = os.environ["LONGCAT_MODEL"]
+
+# OpenAI 兼容客户端：自动读取 .env 中的 OPENAI_API_KEY / OPENAI_BASE_URL
+client = OpenAI()
 
 
 # --- Tools (LangChain @tool decorator) ---
@@ -17,7 +23,7 @@ def get_product_price(product: str) -> float:
     """Look up the price of a product in the catalog."""
     print(f"    >> Executing get_product_price(product='{product}')")
     prices = {"laptop": 1299.99, "headphones": 149.95, "keyboard": 89.50}
-    return prices.get(product, 0)
+    return prices.get(product.lower(), 0)
 
 
 @traceable(run_type="tool")
@@ -87,13 +93,15 @@ tools_for_llm = [
 #       """
 # We keep the manual JSON version here so you can see what @tool hides from you.
 
-# --- Helper: traced Ollama call ---
+# --- Helper: traced LLM call ---
 # Difference 3: Without LangChain, we must manually trace LLM calls for LangSmith.
 
 
-@traceable(name="Ollama Chat", run_type="llm")
-def ollama_chat_traced(messages):
-    return ollama.chat(model=MODEL, tools=tools_for_llm, messages=messages)
+@traceable(name="LLM Chat", run_type="llm")
+def llm_chat_traced(messages):
+    return client.chat.completions.create(
+        model=MODEL, tools=tools_for_llm, messages=messages
+    )
 
 # --- Agent Loop ---
 
@@ -135,9 +143,9 @@ def run_agent(question: str):
     for iteration in range(1, MAX_ITERATIONS + 1):
         print(f"\n--- Iteration {iteration} ---")
 
-        # Difference 5: ollama.chat() directly instead of llm_with_tools.invoke()
-        response = ollama_chat_traced(messages=messages)
-        ai_message = response.message
+        # Difference 5: OpenAI 兼容接口的原生调用，而不是 LangChain 的 invoke()
+        response = llm_chat_traced(messages=messages)
+        ai_message = response.choices[0].message
 
         tool_calls = ai_message.tool_calls
 
@@ -148,9 +156,11 @@ def run_agent(question: str):
 
         # Process only the FIRST tool call — force one tool per iteration
         tool_call = tool_calls[0]
-        # Difference 6: Attribute access (.function.name) instead of dict access (.get("name"))
+        # Difference 6: Attribute access (.function.name)，与 Ollama SDK 相同
         tool_name = tool_call.function.name
-        tool_args = tool_call.function.arguments
+        # OpenAI 的 arguments 是 JSON 字符串，需要反序列化成 dict
+        tool_args = json.loads(tool_call.function.arguments)
+        tool_call_id = tool_call.id
 
         print(f"  [Tool Selected] {tool_name} with args: {tool_args}")
 
@@ -164,10 +174,11 @@ def run_agent(question: str):
 
         print(f"  [Tool Result] {observation}")
 
-        messages.append(ai_message)
+        messages.append(ai_message.model_dump())
         messages.append(
             {
                 "role": "tool",
+                "tool_call_id": tool_call_id,
                 "content": str(observation),
             }
         )
@@ -179,4 +190,4 @@ def run_agent(question: str):
 if __name__ == "__main__":
     print("Hello LangChain Agent (.bind_tools)!")
     print()
-    result = run_agent("What is the price of a laptop after applying a gold discount?")
+    result = run_agent("What is the price of a laptop after applying a gold discount?中文回答")
