@@ -1,7 +1,7 @@
 from dotenv import load_dotenv
+import os
 from langchain_core.prompts import PromptTemplate
 from langchain_openai import ChatOpenAI
-from langchain_ollama import ChatOllama
 
 load_dotenv()
 
@@ -28,10 +28,15 @@ Musk's political activities, views, and statements have made him a polarizing fi
 
     summary_prompt_template = PromptTemplate(
         input_variables=["information"], template=summary_template
-    )
+    )  #告诉 LangChain「我的提示词里有个空叫 information，等下你把这个空填上，再发给大模型」
 
-    # llm = ChatOllama(temperature=0, model="gemma3:270m")
-    llm = ChatOpenAI(temperature=0, model="gpt-6.2-sol")
+    # 使用 LongCat-2.5（通过 OpenAI 兼容接口），配置从 .env 读取
+    llm = ChatOpenAI(
+        temperature=0,
+        model=os.getenv("LONGCAT_MODEL", "LongCat-2.5"),
+        base_url=os.getenv("OPENAI_BASE_URL"),
+        api_key=os.getenv("OPENAI_API_KEY"),
+    )
     chain = summary_prompt_template | llm
 
     response = chain.invoke(input={"information": information})
