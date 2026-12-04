@@ -2,13 +2,15 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from langchain.chat_models import init_chat_model
+import os
+
+from langchain_openai import ChatOpenAI
 from langchain.tools import tool
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langsmith import traceable
 
 MAX_ITERATIONS = 10
-MODEL = "qwen3:1.7b"
+MODEL = os.environ["LONGCAT_MODEL"]
 
 
 # --- Tools (LangChain @tool decorator) ---
@@ -19,7 +21,7 @@ def get_product_price(product: str) -> float:
     """Look up the price of a product in the catalog."""
     print(f"    >> Executing get_product_price(product='{product}')")
     prices = {"laptop": 1299.99, "headphones": 149.95, "keyboard": 89.50}
-    return prices.get(product, 0)
+    return prices.get(product.lower(), 0)
 
 
 @tool
@@ -40,7 +42,7 @@ def run_agent(question: str):
     tools = [get_product_price, apply_discount]
     tools_dict = {t.name: t for t in tools}
 
-    llm = init_chat_model(f"ollama:{MODEL}", temperature=0)
+    llm = ChatOpenAI(model=MODEL, temperature=0)
     llm_with_tools = llm.bind_tools(tools)
 
     print(f"Question: {question}")
@@ -82,7 +84,7 @@ def run_agent(question: str):
         # Process only the FIRST tool call — force one tool per iteration
         tool_call = tool_calls[0]
         tool_name = tool_call.get("name")
-        tool_args = tool_call.get("args", {})
+        tool_args = tool_call.get("args", {}) #获取参数
         tool_call_id = tool_call.get("id")
 
         print(f"  [Tool Selected] {tool_name} with args: {tool_args}")
@@ -107,4 +109,4 @@ def run_agent(question: str):
 if __name__ == "__main__":
     print("Hello LangChain Agent (.bind_tools)!")
     print()
-    result = run_agent("What is the price of a laptop after applying a gold discount?")
+    result = run_agent("What is the price of a laptop after applying a gold discount? 中文回答")
