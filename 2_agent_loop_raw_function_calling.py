@@ -77,21 +77,8 @@ tools_for_llm = [
 ]
 
 
-# NOTE: Ollama can also auto-generate these schemas if you pass the functions
-# directly as tools (similar to LangChain's @tool decorator):
-#   tools_for_llm = [get_product_price, apply_discount]
-# However, this requires your docstrings to follow the Google docstring format
-# so Ollama can parse parameter descriptions from the Args section. For example:
-#   def get_product_price(product: str) -> float:
-#       """Look up the price of a product in the catalog.
-#
-#       Args:
-#           product: The product name, e.g. 'laptop', 'headphones', 'keyboard'.
-#
-#       Returns:
-#           The price of the product, or 0 if not found.
-#       """
-# We keep the manual JSON version here so you can see what @tool hides from you.
+# NOTE: LangChain 的 @tool 装饰器会自动从类型注解和 docstring 生成上面这种 schema。
+# 这里保留手写 JSON 版本，正是为了让你看清 @tool 替你隐藏掉了哪些工作。
 
 # --- Helper: traced LLM call ---
 # Difference 3: Without LangChain, we must manually trace LLM calls for LangSmith.
@@ -106,7 +93,7 @@ def llm_chat_traced(messages):
 # --- Agent Loop ---
 
 
-@traceable(name="Ollama Agent Loop")
+@traceable(name="Raw Agent Loop")
 def run_agent(question: str):
     tools_dict = {
         "get_product_price": get_product_price,
@@ -156,7 +143,7 @@ def run_agent(question: str):
 
         # Process only the FIRST tool call — force one tool per iteration
         tool_call = tool_calls[0]
-        # Difference 6: Attribute access (.function.name)，与 Ollama SDK 相同
+        # Difference 6: 原生 SDK 用属性访问 (.function.name)，而非 dict 访问 (.get("name"))
         tool_name = tool_call.function.name
         # OpenAI 的 arguments 是 JSON 字符串，需要反序列化成 dict
         tool_args = json.loads(tool_call.function.arguments)

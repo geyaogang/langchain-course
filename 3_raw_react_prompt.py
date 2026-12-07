@@ -5,11 +5,16 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-import ollama
+import os
+
+from openai import OpenAI
 from langsmith import traceable
 
 MAX_ITERATIONS = 10
-MODEL = "qwen3:1.7b"
+MODEL = os.environ["LONGCAT_MODEL"]
+
+# OpenAI 兼容客户端：自动读取 .env 中的 OPENAI_API_KEY / OPENAI_BASE_URL
+client = OpenAI()
 
 
 # --- Tools (LangChain @tool decorator) ---
@@ -20,7 +25,7 @@ def get_product_price(product: str) -> float:
     """Look up the price of a product in the catalog."""
     print(f"    >> Executing get_product_price(product='{product}')")
     prices = {"laptop": 1299.99, "headphones": 149.95, "keyboard": 89.50}
-    return prices.get(product, 0)
+    return prices.get(product.lower(), 0)
 
 
 @traceable(run_type="tool")
@@ -84,12 +89,14 @@ Thought:"""
 
 
 
-# CHANGE 4: Drop tools= from ollama.chat(). The LLM has no idea it's an agent —
+# CHANGE 4: Drop tools= from the LLM call. The LLM has no idea it's an agent —
 # all agency comes from the prompt above and our regex parsing below.
 
-@traceable(name="Ollama Chat", run_type="llm")
-def ollama_chat_traced(model, messages, options):
-    return ollama.chat(model=model, messages=messages, options=options)
+@traceable(name="LLM Chat", run_type="llm")
+def llm_chat_traced(model, messages, temperature, stop):
+    return client.chat.completions.create(
+        model=model, messages=messages, temperature=temperature, stop=stop
+    )
 
 
 
@@ -98,7 +105,7 @@ def ollama_chat_traced(model, messages, options):
 # --- Agent Loop ---
 
 
-@traceable(name="Ollama Agent Loop")
+@traceable(name="ReAct Agent Loop")
 def run_agent(question: str):
     print(f"Question: {question}")
     print("=" * 60)
@@ -114,12 +121,13 @@ def run_agent(question: str):
 
         # Stop token prevents the LLM from generating its own Observation —
         # we inject the real tool result instead.
-        response = ollama_chat_traced(
+        response = llm_chat_traced(
             model=MODEL,
             messages=[{"role": "user", "content": full_prompt}],
-            options={"stop": ["\nObservation"], "temperature": 0},
+            temperature=0,
+            stop=["\nObservation"],
         )
-        output = response.message.content
+        output = response.choices[0].message.content
         print(f"LLM Output:\n{output}")
 
         print(f"  [Parsing] Looking for Final Answer in LLM output...")
